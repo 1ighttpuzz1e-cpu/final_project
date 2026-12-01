@@ -1,16 +1,16 @@
 # Glass Shatter Particles
 
-> 클릭 한 번이면 유리가 깨지고, 스페이스바를 누르면 파편이 공중으로 흩어지는 인터랙티브 파티클 프로젝트.
+> 클릭할 때마다 유리에 금이 가고, 스페이스바를 누르면 금이 간 유리가 수백 개의 파편으로 갈라져 공중으로 흩어지는 인터랙티브 파티클 프로젝트.
 
 ---
 
 ## 1. 컨셉
 
-유리창 한 장이 화면 중앙에 떠 있다. 마우스로 클릭하면 충격점을 중심으로 균열이 퍼지고 유리가 수백 개의 삼각 파편으로 부서져 중력에 따라 낙하한다. 이어서 스페이스바를 누르면 바닥에 쌓여 있던 파편들이 일제히 공중으로 솟구쳐 흩날리며 사라진다.
+유리창 한 장이 화면 중앙에 떠 있다. 마우스로 클릭하면 충격점을 중심으로 균열이 퍼지고 금이 누적되지만, 유리는 제자리에 그대로 남아 있다. 스페이스바를 누르는 순간, 미세하게 갈라져 있던 유리가 수백 개의 삼각 파편으로 분리되어 일제히 공중으로 솟구쳐 흩날리며 사라진다. 잠시 후 유리는 처음 상태로 복원되어 다시 시도할 수 있다.
 
 - **장르**: 제너레이티브 비주얼 / 인터랙티브 파티클 데모
 - **기술 스택**: Vanilla JavaScript + Canvas 2D (외부 라이브러리 없음)
-- **핵심 감각**: 유리의 투명함과 날카로움, 깨지는 순간의 충격, 파편이 공기 중에 흩어지는 가벼움
+- **핵심 감각**: 유리의 투명함과 날카로움, 금이 퍼지는 긴장감, 파편이 공기 중에 흩어지는 가벼움
 
 ---
 
@@ -18,19 +18,18 @@
 
 | 입력 | 상태 | 연출 |
 | --- | --- | --- |
-| **마우스 클릭** | `intact` → `broken` | 클릭 지점에서 방사형 크랙 + 충격 플래시 + 화면 흔들림. 파편이 충격점에서 멀어질수록 강하게 튕겨 나가며 낙하·바닥 반발. |
-| **스페이스바** | `intact`/`broken` → `air` | 모든 파편이 위쪽으로 강한 초기 속도를 받고 회전하며 공중으로 흩어짐. 1.1초 후 서서히 페이드 아웃. |
-| **클릭 (깨진 뒤)** | `broken`/`air` → `intact` → `broken` | 유리가 즉시 복원된 뒤 클릭 지점에서 다시 깨진다. 데모를 반복 관찰할 수 있게 한다. |
+| **마우스 클릭** | `intact` 유지 | 클릭 지점에서 방사형 균열 + 동심원 균열 + 짧은 충격 플래시 + 미세한 화면 흔들림. **유리는 떨어지지 않고**, 금이 누적된다(최대 8회). |
+| **스페이스바** | `intact` → `air` | 금이 간 유리가 수백 개의 파편으로 갈라져 위쪽으로 흩어지며 회전·페이드 아웃. 약 2초 뒤 유리가 원상 복구된다. |
+| **클릭 (흩어진 뒤)** | `air` | 무시된다. 파편이 모두 사라지면 유리가 자동 복구되어 다시 클릭할 수 있다. |
 | **리사이즈** | 전체 | 화면 크기에 맞춰 유리 패널과 파편을 재생성한다. |
 
 ### 상태 다이어그램
 
 ```
-        click                 space
-intact ─────────▶ broken ─────────────▶ air
-  ▲                  │                    │
-  │   click (reset)  │                    │ all faded
-  └──────────────────┴──── buildPane ◀────┘
+          click (self)
+     ┌───────────────┐
+     ▼               │
+  intact ──space──▶ air ── all faded ──▶ intact
 ```
 
 ---
@@ -48,7 +47,7 @@ intact ─────────▶ broken ───────────�
 │          │   대각선 하이라이트  │          │
 │          └────────────────────┘          │
 │                                          │
-│      CLICK — 유리 깨기 · SPACE — 흩뿌리기 │
+│      CLICK — 금 가기 · SPACE — 흩뿌리기   │
 └──────────────────────────────────────────┘
 ```
 
@@ -61,8 +60,9 @@ intact ─────────▶ broken ───────────�
 
 ### 4.1 파편 (Shard)
 
-- 유리를 **지터드 그리드(14 × 9)** 로 나눈 뒤 각 셀을 두 개의 삼각형으로 분할 → 총 252개의 파편
-- 가장자리 정점은 고정하고 내부 정점만 ±34% 흔들어 불규칙한 삼각형을 만든다
+- **가중 랜덤 그리드(12 × 8)** 를 사용한다. 각 열과 행의 폭에 0.5~1.8배의 가중치를 부여해 **파편 면적 편차를 크게** 만든다 → 큰 조각 몇 개와 잘게 부서진 조각이 섞인다
+- 내부 정점은 인접 셀 크기의 ±30%만큼 지터를 주고, 테두리 정점은 고정한다
+- 각 셀은 두 대각선 중 무작위로 하나를 선택해 두 개의 삼각형으로 분할한다 → 조각 모양의 방향성도 다양해진다
 - 파편별 렌더링
   - 채움: `rgba(150, 200, 255, 0.10 ~ 0.20)` — 파편마다 밝기를 조금씩 다르게
   - 외곽선: `rgba(200, 234, 255, 0.75)`, 0.9px — 유리의 날카로운 모서리
@@ -71,17 +71,19 @@ intact ─────────▶ broken ───────────�
 
 ### 4.2 크랙 (Crack)
 
-- 충격점에서 바깥으로 뻗는 **11개의 방사형 균열**, 각 균열은 7구간으로 꺾이며 퍼진다
-- 충격점 주변에 **2개의 동심원 균열**(22각형 지터)을 추가
-- 수명 0.66초 동안 서서히 사라지며, 초기에는 충격점에서 방사형 플래시가 번진다
-- `shadowBlur`를 이용한 옅은 발광으로 유리 단면의 빛을 표현
+- 클릭할 때마다 충격점에서 바깥으로 뻗는 **11개의 방사형 균열**이 추가된다. 각 균열은 6구간으로 꺾이며 퍼진다
+- 충격점 주변에 **2개의 동심원 균열**(22각형 지터)을 함께 그린다
+- 균열은 **영구적으로 누적**되며, 최대 8개의 균열 묶음을 유지한다(초과 시 가장 오래된 것부터 제거). 오래된 균열일수록 조금 더 흐리게 그려 깊이감을 준다
+- 균열은 유리 패널 영역으로 클리핑되어 화면 밖으로 뻗지 않는다
+- 클릭 순간에만 짧은 방사형 플래시가 번지고 `shadowBlur` 발광으로 유리 단면의 빛을 표현한다
 
 ### 4.3 배경 / 유리 패널
 
 - 배경: `#0d1522 → #04060a` 방사형 그라데이션
-- 미파손 상태에서는 파편을 하나의 경로로 합쳐 균일하게 채워 **이음새 없는 한 장의 유리**처럼 보이게 한다
+- 금이 가도 파편을 하나의 경로로 합쳐 **이음새 없는 한 장의 유리**로 유지한다
 - 패널 위에 테두리 발광, 대각선 광택 띠, 좌상단 모서리 하이라이트를 덧그린다
-- 파손과 동시에 패널 오버레이는 사라지고 파편만 남는다
+- 균열이 누적될수록 패널 전체가 아주 옅게 뿌옇게 변한다
+- 스페이스바를 누르는 순간 패널 오버레이와 균열이 사라지고 파편만 공중으로 흩어진다
 
 ---
 
@@ -89,18 +91,19 @@ intact ─────────▶ broken ───────────�
 
 ### 5.1 파편 생성
 
-1. `(cols+1) × (rows+1)` 정점 그리드를 만든다. 테두리 정점은 고정, 내부는 지터.
-2. 각 셀을 `a-b-e`, `a-e-d` 두 삼각형으로 분할한다.
-3. 삼각형마다 중심, 중심 기준 로컬 정점, 면적, 시드, 물리 상태를 가진 객체를 만든다.
+1. `axisCuts(count, size)`로 열/행 경계를 만든다. 각 칸의 가중치(0.5~1.8)를 누적해 전체 폭을 나누므로 칸 크기가 불규칙해진다.
+2. 경계 위에 `(cols+1) × (rows+1)` 정점 그리드를 만들고, 내부 정점을 인접 셀 크기의 ±30%만큼 지터시킨다.
+3. 각 셀에서 대각선을 무작위로 선택해 두 삼각형으로 분할한다(`a-b-e`/`a-e-d` 또는 `a-b-d`/`b-e-d`).
+4. 삼각형마다 중심, 중심 기준 로컬 정점, 면적, 시드, 물리 상태를 가진 객체를 만든다.
 
-### 5.2 물리
+### 5.2 물리 / 상태
 
 | 상태 | 중력 | 감쇠 | 특징 |
 | --- | --- | --- | --- |
-| `fixed` | — | — | 유리 패널 위치에 고정 |
-| `broken` | 1500 px/s² | 공기 저항 0.995/프레임 | 바닥(`H - 24`)에서 반발 계수 0.28, 수평 0.7, 회전 0.55로 튕김 |
-| `air` | 320 px/s² | 수평 0.985/프레임 | 위쪽 초기 속도 420~860 px/s + 좌우 분산, 1.1초 후 페이드 |
+| `fixed` | — | — | 유리 패널 위치에 고정. 클릭해도 이 상태를 유지한다 |
+| `air` | 320 px/s² | 수평 0.985/프레임 | 위쪽 초기 속도 420~860 px/s + 좌우 분산, 회전, 1.1초 후 페이드 |
 
+- 균열은 물리 상태와 무관하게 패널 위에 누적되는 별도 데이터(`cracks[]`)로 관리한다
 - 모든 물리량은 `dt` 기반으로 계산해 프레임레이트에 독립적
 - `dt`는 최대 33ms로 클램프해 탭 전환 후 파편이 순간이동하지 않게 한다
 
@@ -139,7 +142,7 @@ intact ─────────▶ broken ───────────�
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div class="hint">CLICK — 유리 깨기 &nbsp;·&nbsp; SPACE — 공중으로 흩뿌리기</div>
+  <div class="hint">CLICK — 유리에 금 가기 &nbsp;·&nbsp; SPACE — 공중으로 흩뿌리기</div>
 
   <script>
   (() => {
@@ -149,9 +152,10 @@ intact ─────────▶ broken ───────────�
     let W = 0, H = 0, DPR = 1;
     let shards = [];
     let pane = { x: 0, y: 0, w: 0, h: 0 };
-    let cracks = null;
+    let cracks = [];       // 누적되는 균열 묶음
+    let flash = null;      // 클릭 순간의 짧은 플래시
     let shake = 0;
-    let mode = 'intact'; // intact | broken | air
+    let mode = 'intact';   // intact | air
     let airElapsed = 0;
     let resetTimer = 0;
 
@@ -177,24 +181,49 @@ intact ─────────▶ broken ───────────�
       pane = { x: (W - w) / 2, y: (H - h) / 2 - 16, w, h };
       buildShards();
       mode = 'intact';
-      cracks = null;
+      cracks = [];
+      flash = null;
       shake = 0;
       airElapsed = 0;
       resetTimer = 0;
     }
 
-    function buildShards() {
-      const cols = 14, rows = 9;
-      const { x, y, w, h } = pane;
-      const grid = [];
+    function axisCuts(count, size) {
+      const weights = [];
+      let total = 0;
+      for (let i = 0; i < count; i++) {
+        const w = rand(0.5, 1.8);
+        weights.push(w);
+        total += w;
+      }
 
+      const cuts = [0];
+      let acc = 0;
+      for (let i = 0; i < count; i++) {
+        acc += weights[i];
+        cuts.push((acc / total) * size);
+      }
+      return cuts;
+    }
+
+    function buildShards() {
+      const cols = 12, rows = 8;
+      const { x, y, w, h } = pane;
+
+      // 열/행 폭을 불규칙하게 나눠 파편 크기 편차를 만든다
+      const xs = axisCuts(cols, w).map(v => x + v);
+      const ys = axisCuts(rows, h).map(v => y + v);
+
+      const grid = [];
       for (let r = 0; r <= rows; r++) {
         const row = [];
         for (let c = 0; c <= cols; c++) {
           const edge = c === 0 || c === cols || r === 0 || r === rows;
-          const jx = edge ? 0 : rand(-0.34, 0.34) * (w / cols);
-          const jy = edge ? 0 : rand(-0.34, 0.34) * (h / rows);
-          row.push({ x: x + (c / cols) * w + jx, y: y + (r / rows) * h + jy });
+          const cw = c === 0 ? xs[1] - xs[0] : xs[c] - xs[c - 1];
+          const ch = r === 0 ? ys[1] - ys[0] : ys[r] - ys[r - 1];
+          const jx = edge ? 0 : rand(-0.3, 0.3) * cw;
+          const jy = edge ? 0 : rand(-0.3, 0.3) * ch;
+          row.push({ x: xs[c] + jx, y: ys[r] + jy });
         }
         grid.push(row);
       }
@@ -206,8 +235,15 @@ intact ─────────▶ broken ───────────�
           const b = grid[r][c + 1];
           const d = grid[r + 1][c];
           const e = grid[r + 1][c + 1];
-          shards.push(makeShard(a, b, e));
-          shards.push(makeShard(a, e, d));
+
+          // 두 대각선 중 하나를 무작위로 선택해 조각 방향도 다양하게
+          if (Math.random() < 0.5) {
+            shards.push(makeShard(a, b, e));
+            shards.push(makeShard(a, e, d));
+          } else {
+            shards.push(makeShard(a, b, d));
+            shards.push(makeShard(b, e, d));
+          }
         }
       }
     }
@@ -232,29 +268,16 @@ intact ─────────▶ broken ───────────�
 
     /* ---------- 인터랙션 ---------- */
 
-    function shatter(mx, my) {
-      mode = 'broken';
-      shake = 16;
-      cracks = { x: mx, y: my, life: 1, ...createCracks(mx, my) };
+    function crackAt(mx, my) {
+      // 클릭 지점이 유리 밖이면 패널 안쪽으로 보정한다
+      mx = Math.min(Math.max(mx, pane.x + 8), pane.x + pane.w - 8);
+      my = Math.min(Math.max(my, pane.y + 8), pane.y + pane.h - 8);
 
-      const reach = Math.max(pane.w, pane.h) * 0.85;
+      cracks.push({ x: mx, y: my, ...createCracks(mx, my) });
+      if (cracks.length > 8) cracks.shift();
 
-      for (const s of shards) {
-        if (s.state !== 'fixed') continue;
-
-        const dx = s.cx - mx;
-        const dy = s.cy - my;
-        const d = Math.hypot(dx, dy) || 1;
-        const f = Math.max(0, 1 - d / reach);
-        const nx = dx / d;
-        const ny = dy / d;
-
-        s.state = 'broken';
-        s.vx = nx * (60 + 620 * f * f) + rand(-55, 55);
-        s.vy = ny * (60 + 380 * f * f) - 160 * f + rand(-40, 40);
-        s.vr = rand(-9, 9) * (0.3 + f);
-        s.alpha = 1;
-      }
+      flash = { x: mx, y: my, life: 1 };
+      shake = 6;
     }
 
     function disperse() {
@@ -263,11 +286,9 @@ intact ─────────▶ broken ───────────�
       const cx = pane.x + pane.w / 2;
       const cy = pane.y + pane.h / 2;
 
-      if (mode === 'intact') {
-        cracks = { x: cx, y: cy, life: 1, ...createCracks(cx, cy) };
-      }
-
       mode = 'air';
+      cracks = [];
+      flash = null;
       airElapsed = 0;
       shake = 20;
 
@@ -285,20 +306,35 @@ intact ─────────▶ broken ───────────�
       }
     }
 
+    // 충격점에서 패널 경계까지의 거리 (균열이 유리 밖으로 나가지 않게)
+    function edgeDistance(x, y, angle) {
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      let t = Infinity;
+
+      if (dx > 1e-4) t = Math.min(t, (pane.x + pane.w - x) / dx);
+      else if (dx < -1e-4) t = Math.min(t, (pane.x - x) / dx);
+      if (dy > 1e-4) t = Math.min(t, (pane.y + pane.h - y) / dy);
+      else if (dy < -1e-4) t = Math.min(t, (pane.y - y) / dy);
+
+      return Math.max(30, t);
+    }
+
     function createCracks(x, y) {
       const rays = [];
       const count = 11;
 
       for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2 + rand(-0.12, 0.12);
-        const len = rand(0.45, 1.15) * Math.max(pane.w, pane.h);
-        const steps = 7;
+        const maxLen = edgeDistance(x, y, angle);
+        const len = maxLen * rand(0.45, 1.0);
+        const steps = 6;
         const pts = [{ x, y }];
         let px = x, py = y;
 
         for (let st = 1; st <= steps; st++) {
           const t = st / steps;
-          const a = angle + rand(-0.18, 0.18) * (1 - t * 0.4);
+          const a = angle + rand(-0.16, 0.16) * (1 - t * 0.4);
           const seg = (len / steps) * rand(0.85, 1.15);
           px += Math.cos(a) * seg;
           py += Math.sin(a) * seg;
@@ -328,45 +364,24 @@ intact ─────────▶ broken ───────────�
     function update(dt) {
       if (shake > 0) shake = Math.max(0, shake - dt * 46);
 
-      if (cracks) {
-        cracks.life -= dt * 1.5;
-        if (cracks.life <= 0) cracks = null;
+      if (flash) {
+        flash.life -= dt * 3.2;
+        if (flash.life <= 0) flash = null;
       }
 
-      const floor = H - 24;
-
       for (const s of shards) {
-        if (s.state === 'broken') {
-          s.vy += 1500 * dt;
-          s.x += s.vx * dt;
-          s.y += s.vy * dt;
-          s.rot += s.vr * dt;
+        if (s.state !== 'air') continue;
 
-          s.vx *= Math.pow(0.995, dt * 60);
-          s.vr *= Math.pow(0.998, dt * 60);
+        s.life += dt;
+        s.vy += 320 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.rot += s.vr * dt;
 
-          if (s.y > floor) {
-            s.y = floor;
-            s.vy *= -0.28;
-            s.vx *= 0.7;
-            s.vr *= 0.55;
-            if (Math.abs(s.vy) < 60) {
-              s.vy = 0;
-              s.vr = 0;
-            }
-          }
-        } else if (s.state === 'air') {
-          s.life += dt;
-          s.vy += 320 * dt;
-          s.x += s.vx * dt;
-          s.y += s.vy * dt;
-          s.rot += s.vr * dt;
+        s.vx *= Math.pow(0.985, dt * 60);
+        s.vr *= Math.pow(0.995, dt * 60);
 
-          s.vx *= Math.pow(0.985, dt * 60);
-          s.vr *= Math.pow(0.995, dt * 60);
-
-          if (s.life > 1.1) s.alpha = Math.max(0, s.alpha - dt * 0.45);
-        }
+        if (s.life > 1.1) s.alpha = Math.max(0, s.alpha - dt * 0.45);
       }
 
       if (mode === 'air') {
@@ -404,7 +419,8 @@ intact ─────────▶ broken ───────────�
       }
 
       if (mode === 'intact') drawPaneOverlay();
-      if (cracks) drawCracks();
+      if (cracks.length) drawCracks();
+      if (flash) drawFlash();
 
       ctx.restore();
     }
@@ -440,6 +456,13 @@ intact ─────────▶ broken ───────────�
 
       ctx.fillStyle = g;
       ctx.fill();
+
+      // 균열이 쌓일수록 유리가 아주 옅게 뿌옇게 변한다
+      if (cracks.length) {
+        const haze = Math.min(0.06, cracks.length * 0.008);
+        ctx.fillStyle = `rgba(210, 235, 255, ${haze.toFixed(3)})`;
+        ctx.fill();
+      }
     }
 
     function drawPaneOverlay() {
@@ -506,38 +529,55 @@ intact ─────────▶ broken ───────────�
     }
 
     function drawCracks() {
-      const a = Math.min(1, cracks.life);
       ctx.save();
-      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.rect(pane.x, pane.y, pane.w, pane.h);
+      ctx.clip();
+
       ctx.lineCap = 'round';
       ctx.shadowColor = 'rgba(150, 210, 255, 0.9)';
-      ctx.shadowBlur = 10;
+      ctx.shadowBlur = 8;
 
-      ctx.strokeStyle = 'rgba(225, 245, 255, 0.9)';
-      ctx.lineWidth = 1.1;
-      for (const ray of cracks.rays) {
-        ctx.beginPath();
-        ray.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-        ctx.stroke();
-      }
+      const n = cracks.length;
+      cracks.forEach((burst, i) => {
+        // 최근 균열일수록 선명하게
+        ctx.globalAlpha = 0.45 + 0.45 * ((i + 1) / n);
 
-      ctx.strokeStyle = 'rgba(200, 230, 255, 0.5)';
-      ctx.lineWidth = 0.9;
-      for (const ring of cracks.rings) {
-        ctx.beginPath();
-        ring.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-        ctx.stroke();
-      }
+        ctx.strokeStyle = 'rgba(225, 245, 255, 0.9)';
+        ctx.lineWidth = 1.1;
+        for (const ray of burst.rays) {
+          ctx.beginPath();
+          ray.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          ctx.stroke();
+        }
 
-      const r = (1 - a) * 160 + 10;
-      const flash = ctx.createRadialGradient(cracks.x, cracks.y, 0, cracks.x, cracks.y, r);
-      flash.addColorStop(0, `rgba(235, 248, 255, ${0.5 * a})`);
-      flash.addColorStop(1, 'rgba(180, 220, 255, 0)');
-      ctx.fillStyle = flash;
+        ctx.strokeStyle = 'rgba(200, 230, 255, 0.5)';
+        ctx.lineWidth = 0.9;
+        for (const ring of burst.rings) {
+          ctx.beginPath();
+          ring.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          ctx.stroke();
+        }
+      });
+
+      ctx.restore();
+    }
+
+    function drawFlash() {
+      const a = Math.max(0, flash.life);
+      const r = (1 - a) * 150 + 14;
+      const g = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, r);
+      g.addColorStop(0, `rgba(235, 248, 255, ${0.55 * a})`);
+      g.addColorStop(1, 'rgba(180, 220, 255, 0)');
+
+      ctx.save();
       ctx.beginPath();
-      ctx.arc(cracks.x, cracks.y, r, 0, Math.PI * 2);
+      ctx.rect(pane.x, pane.y, pane.w, pane.h);
+      ctx.clip();
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(flash.x, flash.y, r, 0, Math.PI * 2);
       ctx.fill();
-
       ctx.restore();
     }
 
@@ -547,14 +587,8 @@ intact ─────────▶ broken ───────────�
 
     window.addEventListener('pointerdown', (e) => {
       if (e.button !== undefined && e.button !== 0) return;
-
-      if (mode === 'intact') {
-        shatter(e.clientX, e.clientY);
-      } else {
-        buildShards();
-        mode = 'intact';
-        shatter(e.clientX, e.clientY);
-      }
+      if (mode !== 'intact') return;
+      crackAt(e.clientX, e.clientY);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -586,7 +620,7 @@ intact ─────────▶ broken ───────────�
 
 1. 위 전체 코드를 `index.html`로 저장한다.
 2. 브라우저에서 파일을 연다. (별도 서버·빌드 불필요)
-3. 화면을 클릭해 유리를 깨고, 스페이스바를 눌러 파편을 공중으로 흩뿌린다.
+3. 화면을 클릭해 유리에 금을 내고(여러 번 가능), 스페이스바를 눌러 파편을 공중으로 흩뿌린다.
 
 ---
 
@@ -594,34 +628,35 @@ intact ─────────▶ broken ───────────�
 
 | 상수 | 위치 | 기본값 | 역할 |
 | --- | --- | --- | --- |
-| `cols`, `rows` | `buildShards` | 14, 9 | 파편 수와 크기 (늘리면 잘게 부서짐) |
-| 지터 계수 | `buildShards` | 0.34 | 파편 모양의 불규칙함 |
-| `1500` | `update` | 1500 | 깨진 파편의 중력 |
-| `reach` | `shatter` | 0.85 × max(w,h) | 충격이 미치는 범위 |
-| `620` / `380` | `shatter` | — | 충격점 근처 파편의 튕김 강도 |
+| `cols`, `rows` | `buildShards` | 12, 8 | 파편 수의 기준 (늘리면 잘게 부서짐) |
+| 가중치 범위 | `axisCuts` | 0.5 ~ 1.8 | 칸 크기 편차 — 클수록 큰 조각과 작은 조각이 공존 |
+| 지터 계수 | `buildShards` | 0.3 | 파편 모양의 불규칙함 |
+| `cracks.length > 8` | `crackAt` | 8 | 유지되는 최대 균열 묶음 수 |
+| 방사형 균열 수 | `createCracks` | 11 | 클릭 1회당 생기는 균열 개수 |
 | `-rand(420, 860)` | `disperse` | — | 스페이스바 상승 속도 |
 | `320` | `update` (`air`) | 320 | 공중 흩어짐 단계의 낮은 중력 |
 | `1.1` / `0.45` | `update` (`air`) | — | 페이드 시작 시점 / 속도 |
-| `createCracks` `count` | `createCracks` | 11 | 방사형 균열 개수 |
 
 ---
 
 ## 9. 확장 아이디어
 
 - **WebGL / Three.js 전환**: 파편을 실제 3D 메쉬로 만들고 굴절·환경 반사(transmission)를 적용
-- **사운드**: 크랙 강도에 따른 유리 깨지는 효과음과 스페이스바의 공기 흩날림 사운드
+- **사운드**: 클릭 시 유리에 금이 가는 소리, 스페이스바를 누를 때 유리가 부서지는 소리
 - **Voronoi 파괴**: 그리드 대신 실제 Voronoi 분할로 더 자연스러운 유리 파편 생성
-- **슬로 모션**: 클릭 순간 0.15초간 시간 스케일을 낮춰 파편이 퍼지는 과정 강조
-- **색수차**: 깨지는 순간 RGB 채널을 살짝 어긋나게 그려 충격감 강화
-- **마우스 트래킹**: 미파손 유리가 마우스 위치에 따라 살짝 반사광을 이동
+- **슬로 모션**: 스페이스바를 누른 직후 0.15초간 시간 스케일을 낮춰 파편이 퍼지는 과정 강조
+- **색수차**: 파편이 흩어지는 순간 RGB 채널을 살짝 어긋나게 그려 충격감 강화
+- **마우스 트래킹**: 유리가 마우스 위치에 따라 살짝 반사광을 이동
+- **균열 전파**: 클릭한 균열이 몇 초에 걸쳐 스스로 조금씩 더 뻗어나가게
 
 ---
 
 ## 10. 완료 기준
 
-- [ ] 클릭 시 충격점에서 크랙이 퍼지고 파편이 사방으로 튕겨 낙하한다
-- [ ] 파편이 바닥에서 자연스럽게 튕기고 회전이 감쇠한다
+- [ ] 클릭할 때마다 충격점에서 균열이 퍼지고 유리에 누적된다
+- [ ] 클릭해도 유리가 떨어지거나 파편이 분리되지 않는다
+- [ ] 파편 크기가 크게 다양해 큰 조각과 잘게 부서진 조각이 섞여 보인다
 - [ ] 스페이스바를 누르면 모든 파편이 공중으로 흩어지며 페이드 아웃한다
-- [ ] 미파손 상태에서는 유리가 한 장의 패널처럼 보인다
+- [ ] 파편이 모두 사라지면 유리가 자동으로 복구된다
 - [ ] 창 크기를 바꿔도 레이아웃과 파편이 정상 재생성된다
 - [ ] 외부 라이브러리 없이 단일 HTML 파일로 동작한다
