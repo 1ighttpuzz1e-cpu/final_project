@@ -1,16 +1,16 @@
 # Glass Shatter Particles
 
-> 클릭할 때마다 유리에 금이 가고, 스페이스바를 누르면 금이 간 유리가 수백 개의 파편으로 갈라져 공중으로 흩어지는 인터랙티브 파티클 프로젝트.
+> 클릭할 때마다 유리에 실제로 금이 가고, 스페이스바를 누르면 그 금을 따라 잘린 조각 그대로 공중으로 흩어지는 인터랙티브 파티클 프로젝트.
 
 ---
 
 ## 1. 컨셉
 
-유리창 한 장이 화면 중앙에 떠 있다. 마우스로 클릭하면 충격점을 중심으로 균열이 퍼지고 금이 누적되지만, 유리는 제자리에 그대로 남아 있다. 스페이스바를 누르는 순간, 미세하게 갈라져 있던 유리가 수백 개의 삼각 파편으로 분리되어 일제히 공중으로 솟구쳐 흩날리며 사라진다. 잠시 후 유리는 처음 상태로 복원되어 다시 시도할 수 있다.
+유리창 한 장이 화면 중앙에 떠 있다. 마우스로 클릭하면 충격점을 중심으로 방사형 균열과 미세 균열이 퍼진다. 이 균열은 단순한 그림이 아니라 **유리를 실제로 잘라내는 절단면**이라, 그 순간부터 유리는 크기가 제각각인 다각형 조각들의 집합이 된다. 유리는 겉보기에는 한 장 그대로 붙어 있다. 스페이스바를 누르면 그 조각들이 **금이 간 모양 그대로** 하나씩 떨어져 나와 공중으로 솟구쳐 흩날린다. 아주 큰 판유리 조각부터 손톱만 한 칩까지 섞여 날아간다. 잠시 후 유리는 처음 상태로 복원된다.
 
 - **장르**: 제너레이티브 비주얼 / 인터랙티브 파티클 데모
 - **기술 스택**: Vanilla JavaScript + Canvas 2D (외부 라이브러리 없음)
-- **핵심 감각**: 유리의 투명함과 날카로움, 금이 퍼지는 긴장감, 파편이 공기 중에 흩어지는 가벼움
+- **핵심 감각**: 유리의 투명함과 날카로움, 금이 퍼지는 긴장감, 크기가 극단적으로 다른 파편이 흩어지는 가벼움
 
 ---
 
@@ -18,10 +18,10 @@
 
 | 입력 | 상태 | 연출 |
 | --- | --- | --- |
-| **마우스 클릭** | `intact` 유지 | 클릭 지점에서 방사형 균열 + 동심원 균열 + 짧은 충격 플래시 + 미세한 화면 흔들림. **유리는 떨어지지 않고**, 금이 누적된다(최대 8회). |
-| **스페이스바** | `intact` → `air` | 금이 간 유리가 수백 개의 파편으로 갈라져 위쪽으로 흩어지며 회전·페이드 아웃. 약 2초 뒤 유리가 원상 복구된다. |
+| **마우스 클릭** | `intact` 유지 | 클릭 지점에서 방사형 균열 + 미세 칩 균열이 퍼지고, 그 선을 따라 유리가 실제로 분할된다. 짧은 충격 플래시 + 미세한 화면 흔들림. **유리는 떨어지지 않고**, 조각이 340개를 넘으면 이후 클릭은 무시된다. |
+| **스페이스바** | `intact` → `air` | 지금까지 금이 간 모양 그대로 조각들이 분리되어 위쪽으로 흩어지며 회전·페이드 아웃. 약 2초 뒤 유리가 원상 복구된다. 금이 하나도 없으면 중앙에서 한 번 갈라놓고 시작한다. |
 | **클릭 (흩어진 뒤)** | `air` | 무시된다. 파편이 모두 사라지면 유리가 자동 복구되어 다시 클릭할 수 있다. |
-| **리사이즈** | 전체 | 화면 크기에 맞춰 유리 패널과 파편을 재생성한다. |
+| **리사이즈** | 전체 | 화면 크기에 맞춰 유리 패널과 조각을 재생성한다. |
 
 ### 상태 다이어그램
 
@@ -47,11 +47,11 @@
 │          │   대각선 하이라이트  │          │
 │          └────────────────────┘          │
 │                                          │
-│      CLICK — 금 가기 · SPACE — 흩뿌리기   │
+│      CLICK — 금 가기 · SPACE — 금 간 대로 깨기 │
 └──────────────────────────────────────────┘
 ```
 
-- 유리 패널: 화면 너비의 62%(최대 820px), 높이의 54%(최대 520px), 중앙에서 약간 위
+- 유리 패널: 화면 너비의 66%(최대 860px), 높이의 58%(최대 540px), 중앙에서 약간 위
 - 하단 중앙에 조작 안내 문구를 낮은 대비로 고정
 
 ---
@@ -60,50 +60,55 @@
 
 ### 4.1 파편 (Shard)
 
-- **가중 랜덤 그리드(12 × 8)** 를 사용한다. 각 열과 행의 폭에 0.5~1.8배의 가중치를 부여해 **파편 면적 편차를 크게** 만든다 → 큰 조각 몇 개와 잘게 부서진 조각이 섞인다
-- 내부 정점은 인접 셀 크기의 ±30%만큼 지터를 주고, 테두리 정점은 고정한다
-- 각 셀은 두 대각선 중 무작위로 하나를 선택해 두 개의 삼각형으로 분할한다 → 조각 모양의 방향성도 다양해진다
+- 파편을 미리 만들지 않는다. **클릭으로 생긴 균열선이 곧 파편의 경계**다
+- 조각은 삼각형 격자가 아니라 **볼록 다각형**이며, 크기가 극단적으로 갈린다
+  - 방사형 균열의 각도 간격을 0.35~2.1배 가중치로 흩뜨려 넓은 부채꼴(아주 큰 조각)과 좁은 부채꼴(가느다란 조각)을 함께 만든다
+  - 충격점 주변에는 짧은 미세 균열을 3개 추가해 **아주 작은 유리 칩**을 만들어낸다
+  - 클릭이 누적될수록 조각이 더 잘게 나뉘어 큰 판과 작은 칩이 공존한다
 - 파편별 렌더링
   - 채움: `rgba(150, 200, 255, 0.10 ~ 0.20)` — 파편마다 밝기를 조금씩 다르게
   - 외곽선: `rgba(200, 234, 255, 0.75)`, 0.9px — 유리의 날카로운 모서리
-  - 스펙큘러: 삼각형 한 변을 따라 흰색 1.1px 선 — 빛 반사
-- 회전은 파편 중심(centroid) 기준이며, 정점 좌표를 중심 상대 좌표로 미리 저장해 둔다
+  - 스펙큘러: 가장 긴 변을 따라 흰색 1.1px 선 — 빛 반사
+- 회전은 다각형의 면적 중심(centroid) 기준이며, 정점 좌표를 중심 상대 좌표로 저장해 둔다
 
 ### 4.2 크랙 (Crack)
 
-- 클릭할 때마다 충격점에서 바깥으로 뻗는 **11개의 방사형 균열**이 추가된다. 각 균열은 6구간으로 꺾이며 퍼진다
-- 충격점 주변에 **2개의 동심원 균열**(22각형 지터)을 함께 그린다
-- 균열은 **영구적으로 누적**되며, 최대 8개의 균열 묶음을 유지한다(초과 시 가장 오래된 것부터 제거). 오래된 균열일수록 조금 더 흐리게 그려 깊이감을 준다
+- 클릭할 때마다 **9개의 방사형 균열**이 생긴다. 각 균열은 충격점에서 유리 경계까지 뻗는 직선 절단면이다
+- 충격점 근처 조각에는 **3개의 짧은 미세 균열**을 추가로 넣어 칩을 만든다. 이 균열은 실제로 잘린 조각의 내부 구간만 그려진다
+- 균열선은 그림이 아니라 조각 경계 그 자체이므로, 스페이스바를 누르면 **보이는 그대로** 분리된다
+- 균열은 **영구적으로 누적**되고, 최근 클릭일수록 선명하게 그린다
 - 균열은 유리 패널 영역으로 클리핑되어 화면 밖으로 뻗지 않는다
 - 클릭 순간에만 짧은 방사형 플래시가 번지고 `shadowBlur` 발광으로 유리 단면의 빛을 표현한다
 
 ### 4.3 배경 / 유리 패널
 
 - 배경: `#0d1522 → #04060a` 방사형 그라데이션
-- 금이 가도 파편을 하나의 경로로 합쳐 **이음새 없는 한 장의 유리**로 유지한다
+- 금이 가도 패널은 **이음새 없는 한 장의 유리**로 그린다 (조각 경계는 균열선으로만 보인다)
 - 패널 위에 테두리 발광, 대각선 광택 띠, 좌상단 모서리 하이라이트를 덧그린다
 - 균열이 누적될수록 패널 전체가 아주 옅게 뿌옇게 변한다
-- 스페이스바를 누르는 순간 패널 오버레이와 균열이 사라지고 파편만 공중으로 흩어진다
+- 스페이스바를 누르는 순간 패널 오버레이와 균열이 사라지고 조각들만 공중으로 흩어진다
 
 ---
 
 ## 5. 기술 설계
 
-### 5.1 파편 생성
+### 5.1 파편 생성 (균열 기반 분할)
 
-1. `axisCuts(count, size)`로 열/행 경계를 만든다. 각 칸의 가중치(0.5~1.8)를 누적해 전체 폭을 나누므로 칸 크기가 불규칙해진다.
-2. 경계 위에 `(cols+1) × (rows+1)` 정점 그리드를 만들고, 내부 정점을 인접 셀 크기의 ±30%만큼 지터시킨다.
-3. 각 셀에서 대각선을 무작위로 선택해 두 삼각형으로 분할한다(`a-b-e`/`a-e-d` 또는 `a-b-d`/`b-e-d`).
-4. 삼각형마다 중심, 중심 기준 로컬 정점, 면적, 시드, 물리 상태를 가진 객체를 만든다.
+1. 유리 패널을 나타내는 사각형 하나를 `fragments` 배열에 넣고 시작한다.
+2. 클릭 지점을 중심으로 9개의 균열 각도를 만든다. 각도 간격에 0.35~2.1배 가중치를 줘 부채꼴 크기를 불규칙하게 만든다.
+3. 인접한 두 균열 사이의 부채꼴을 **두 개의 반평면 교집합**으로 표현하고, 기존의 모든 볼록 다각형을 `clipPoly`(Sutherland–Hodgman)로 잘라낸다. 이렇게 하면 유리가 빈틈없이 분할된다.
+4. 충격점 주변(중심 거리 130px 이내, 최대 반경 300px 이내)의 조각에 짧은 직선 절단을 3회 적용해 작은 칩을 만든다. 잘린 구간(`lineChord`)은 균열선으로 기록한다.
+5. 균열선은 `cracks[]`에 누적해 그리고, 조각이 340개를 넘으면 추가 클릭을 무시해 계산량을 제한한다.
+6. 스페이스바를 누르면 `fragments`의 각 다각형을 그대로 파편 객체로 변환한다(중심, 로컬 정점, 면적).
 
 ### 5.2 물리 / 상태
 
 | 상태 | 중력 | 감쇠 | 특징 |
 | --- | --- | --- | --- |
-| `fixed` | — | — | 유리 패널 위치에 고정. 클릭해도 이 상태를 유지한다 |
-| `air` | 320 px/s² | 수평 0.985/프레임 | 위쪽 초기 속도 420~860 px/s + 좌우 분산, 회전, 1.1초 후 페이드 |
+| `intact` | — | — | 균열로 잘린 조각들이 제자리에 붙어 있는 상태. 클릭해도 이 상태를 유지한다 |
+| `air` | 320 px/s² | 수평 0.985/프레임 | 조각 크기 그대로 분리되어 위쪽 380~900 px/s로 흩어짐. 큰 조각은 회전이 느리다. 1.1초 후 페이드 |
 
-- 균열은 물리 상태와 무관하게 패널 위에 누적되는 별도 데이터(`cracks[]`)로 관리한다
+- 조각의 회전 속도는 면적에 반비례(`160 / √area`)해 큰 판은 느리게, 작은 칩은 빠르게 돈다
 - 모든 물리량은 `dt` 기반으로 계산해 프레임레이트에 독립적
 - `dt`는 최대 33ms로 클램프해 탭 전환 후 파편이 순간이동하지 않게 한다
 
@@ -142,20 +147,23 @@
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div class="hint">CLICK — 유리에 금 가기 &nbsp;·&nbsp; SPACE — 공중으로 흩뿌리기</div>
+  <div class="hint">CLICK — 유리에 금 가기 &nbsp;·&nbsp; SPACE — 금 간 대로 깨뜨리기</div>
 
   <script>
   (() => {
     const canvas = document.getElementById('c');
     const ctx = canvas.getContext('2d');
+    const TAU = Math.PI * 2;
 
     let W = 0, H = 0, DPR = 1;
-    let shards = [];
     let pane = { x: 0, y: 0, w: 0, h: 0 };
-    let cracks = [];       // 누적되는 균열 묶음
-    let flash = null;      // 클릭 순간의 짧은 플래시
+
+    let fragments = [];   // 균열로 잘린 유리 조각(볼록 다각형)
+    let shards = [];      // 공중으로 흩어지는 파편
+    let cracks = [];      // 화면에 그리는 균열선
+    let flash = null;
     let shake = 0;
-    let mode = 'intact';   // intact | air
+    let mode = 'intact';  // intact | air
     let airElapsed = 0;
     let resetTimer = 0;
 
@@ -176,137 +184,92 @@
     }
 
     function buildPane() {
-      const w = Math.min(W * 0.62, 820);
-      const h = Math.min(H * 0.54, 520);
+      const w = Math.min(W * 0.66, 860);
+      const h = Math.min(H * 0.58, 540);
       pane = { x: (W - w) / 2, y: (H - h) / 2 - 16, w, h };
-      buildShards();
-      mode = 'intact';
+
+      fragments = [[
+        { x: pane.x, y: pane.y },
+        { x: pane.x + pane.w, y: pane.y },
+        { x: pane.x + pane.w, y: pane.y + pane.h },
+        { x: pane.x, y: pane.y + pane.h }
+      ]];
+
+      shards = [];
       cracks = [];
       flash = null;
       shake = 0;
       airElapsed = 0;
       resetTimer = 0;
+      mode = 'intact';
     }
 
-    function axisCuts(count, size) {
-      const weights = [];
-      let total = 0;
-      for (let i = 0; i < count; i++) {
-        const w = rand(0.5, 1.8);
-        weights.push(w);
-        total += w;
-      }
+    /* ---------- 다각형 유틸 ---------- */
 
-      const cuts = [0];
-      let acc = 0;
-      for (let i = 0; i < count; i++) {
-        acc += weights[i];
-        cuts.push((acc / total) * size);
+    function polyArea(poly) {
+      let a = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        a += p.x * q.y - q.x * p.y;
       }
-      return cuts;
+      return Math.abs(a) * 0.5;
     }
 
-    function buildShards() {
-      const cols = 12, rows = 8;
-      const { x, y, w, h } = pane;
-
-      // 열/행 폭을 불규칙하게 나눠 파편 크기 편차를 만든다
-      const xs = axisCuts(cols, w).map(v => x + v);
-      const ys = axisCuts(rows, h).map(v => y + v);
-
-      const grid = [];
-      for (let r = 0; r <= rows; r++) {
-        const row = [];
-        for (let c = 0; c <= cols; c++) {
-          const edge = c === 0 || c === cols || r === 0 || r === rows;
-          const cw = c === 0 ? xs[1] - xs[0] : xs[c] - xs[c - 1];
-          const ch = r === 0 ? ys[1] - ys[0] : ys[r] - ys[r - 1];
-          const jx = edge ? 0 : rand(-0.3, 0.3) * cw;
-          const jy = edge ? 0 : rand(-0.3, 0.3) * ch;
-          row.push({ x: xs[c] + jx, y: ys[r] + jy });
-        }
-        grid.push(row);
+    function polyCentroid(poly) {
+      let a = 0, cx = 0, cy = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        const cross = p.x * q.y - q.x * p.y;
+        a += cross;
+        cx += (p.x + q.x) * cross;
+        cy += (p.y + q.y) * cross;
       }
+      if (Math.abs(a) < 1e-6) {
+        let sx = 0, sy = 0;
+        for (const p of poly) { sx += p.x; sy += p.y; }
+        return { x: sx / poly.length, y: sy / poly.length };
+      }
+      a *= 0.5;
+      return { x: cx / (6 * a), y: cy / (6 * a) };
+    }
 
-      shards = [];
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const a = grid[r][c];
-          const b = grid[r][c + 1];
-          const d = grid[r + 1][c];
-          const e = grid[r + 1][c + 1];
+    // f(p) >= 0 인 반평면만 남긴다 (Sutherland–Hodgman)
+    function clipPoly(poly, f) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const fa = f(a);
+        const fb = f(b);
 
-          // 두 대각선 중 하나를 무작위로 선택해 조각 방향도 다양하게
-          if (Math.random() < 0.5) {
-            shards.push(makeShard(a, b, e));
-            shards.push(makeShard(a, e, d));
-          } else {
-            shards.push(makeShard(a, b, d));
-            shards.push(makeShard(b, e, d));
-          }
+        if (fa >= 0) out.push(a);
+        if ((fa >= 0) !== (fb >= 0)) {
+          const t = fa / (fa - fb);
+          out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
         }
       }
+      return out;
     }
 
-    function makeShard(a, b, c) {
-      const cx = (a.x + b.x + c.x) / 3;
-      const cy = (a.y + b.y + c.y) / 3;
-      const local = [a, b, c].map(p => ({ x: p.x - cx, y: p.y - cy }));
-      const area = Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
-
-      return {
-        cx, cy, local, area,
-        x: cx, y: cy,
-        vx: 0, vy: 0,
-        rot: 0, vr: 0,
-        alpha: 1,
-        state: 'fixed',
-        life: 0,
-        seed: Math.random()
-      };
-    }
-
-    /* ---------- 인터랙션 ---------- */
-
-    function crackAt(mx, my) {
-      // 클릭 지점이 유리 밖이면 패널 안쪽으로 보정한다
-      mx = Math.min(Math.max(mx, pane.x + 8), pane.x + pane.w - 8);
-      my = Math.min(Math.max(my, pane.y + 8), pane.y + pane.h - 8);
-
-      cracks.push({ x: mx, y: my, ...createCracks(mx, my) });
-      if (cracks.length > 8) cracks.shift();
-
-      flash = { x: mx, y: my, life: 1 };
-      shake = 6;
-    }
-
-    function disperse() {
-      if (mode === 'air') return;
-
-      const cx = pane.x + pane.w / 2;
-      const cy = pane.y + pane.h / 2;
-
-      mode = 'air';
-      cracks = [];
-      flash = null;
-      airElapsed = 0;
-      shake = 20;
-
-      for (const s of shards) {
-        const dx = s.x - cx;
-        const dy = s.y - cy;
-        const d = Math.hypot(dx, dy) || 1;
-
-        s.state = 'air';
-        s.life = 0;
-        s.alpha = 1;
-        s.vx = (dx / d) * rand(60, 340) + rand(-120, 120);
-        s.vy = -rand(420, 860) + (dy / d) * 60;
-        s.vr = rand(-11, 11);
+    // 무한 직선이 다각형을 가로지르는 구간
+    function lineChord(poly, q, dir) {
+      const pts = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const fa = dir.x * (a.y - q.y) - dir.y * (a.x - q.x);
+        const fb = dir.x * (b.y - q.y) - dir.y * (b.x - q.x);
+        if ((fa >= 0) !== (fb >= 0)) {
+          const t = fa / (fa - fb);
+          pts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        }
       }
+      return pts.length >= 2 ? { x1: pts[0].x, y1: pts[0].y, x2: pts[1].x, y2: pts[1].y } : null;
     }
 
-    // 충격점에서 패널 경계까지의 거리 (균열이 유리 밖으로 나가지 않게)
+    // 충격점에서 패널 경계까지의 거리
     function edgeDistance(x, y, angle) {
       const dx = Math.cos(angle);
       const dy = Math.sin(angle);
@@ -320,43 +283,146 @@
       return Math.max(30, t);
     }
 
-    function createCracks(x, y) {
-      const rays = [];
-      const count = 11;
+    /* ---------- 균열 = 실제 절단면 ---------- */
+
+    function crackAt(mx, my) {
+      if (fragments.length > 340) return;
+
+      mx = Math.min(Math.max(mx, pane.x + 6), pane.x + pane.w - 6);
+      my = Math.min(Math.max(my, pane.y + 6), pane.y + pane.h - 6);
+
+      const cutSegments = [];
+
+      // 1) 방사형 균열: 각도 간격을 크게 불규칙하게 만들어
+      //    아주 넓은 부채꼴과 아주 좁은 부채꼴을 동시에 만든다
+      const count = 9;
+      const weights = [];
+      let total = 0;
+      for (let i = 0; i < count; i++) {
+        const w = rand(0.35, 2.1);
+        weights.push(w);
+        total += w;
+      }
+
+      const start = rand(0, TAU);
+      const angles = [];
+      let acc = 0;
+      for (let i = 0; i < count; i++) {
+        angles.push(start + (acc / total) * TAU);
+        acc += weights[i];
+      }
+
+      const dirs = angles.map(a => ({ x: Math.cos(a), y: Math.sin(a) }));
+      const next = [];
 
       for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + rand(-0.12, 0.12);
-        const maxLen = edgeDistance(x, y, angle);
-        const len = maxLen * rand(0.45, 1.0);
-        const steps = 6;
-        const pts = [{ x, y }];
-        let px = x, py = y;
+        const a = dirs[i];
+        const b = dirs[(i + 1) % count];
 
-        for (let st = 1; st <= steps; st++) {
-          const t = st / steps;
-          const a = angle + rand(-0.16, 0.16) * (1 - t * 0.4);
-          const seg = (len / steps) * rand(0.85, 1.15);
-          px += Math.cos(a) * seg;
-          py += Math.sin(a) * seg;
-          pts.push({ x: px, y: py });
+        // 두 인접 균열 사이의 부채꼴
+        const inA = p => a.x * (p.y - my) - a.y * (p.x - mx);
+        const inB = p => -(b.x * (p.y - my) - b.y * (p.x - mx));
+
+        for (const poly of fragments) {
+          let piece = clipPoly(poly, inA);
+          if (piece.length >= 3) piece = clipPoly(piece, inB);
+          if (piece.length >= 3 && polyArea(piece) > 0.5) next.push(piece);
         }
-        rays.push(pts);
       }
 
-      const rings = [];
-      for (let k = 0; k < 2; k++) {
-        const base = 28 + k * 42;
-        const segs = 22;
-        const pts = [];
-        for (let i = 0; i <= segs; i++) {
-          const a = (i / segs) * Math.PI * 2;
-          const r = base + rand(-7, 7);
-          pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
-        }
-        rings.push(pts);
+      if (next.length) fragments = next;
+
+      for (let i = 0; i < count; i++) {
+        const d = edgeDistance(mx, my, angles[i]);
+        cutSegments.push({
+          x1: mx,
+          y1: my,
+          x2: mx + Math.cos(angles[i]) * d,
+          y2: my + Math.sin(angles[i]) * d
+        });
       }
 
-      return { rays, rings };
+      // 2) 충격점 주변 미세 균열: 아주 작은 유리 칩을 만든다
+      for (let k = 0; k < 3; k++) {
+        const qx = mx + rand(-55, 55);
+        const qy = my + rand(-55, 55);
+        const dir = { x: Math.cos(rand(0, Math.PI)), y: Math.sin(rand(0, Math.PI)) };
+        const f = p => dir.x * (p.y - qy) - dir.y * (p.x - qx);
+        const near = [];
+        const far = [];
+
+        for (const poly of fragments) {
+          const c = polyCentroid(poly);
+          const cdist = Math.hypot(c.x - mx, c.y - my);
+          let maxDist = 0;
+          for (const p of poly) maxDist = Math.max(maxDist, Math.hypot(p.x - mx, p.y - my));
+
+          if (cdist < 130 && maxDist < 300 && polyArea(poly) > 40) {
+            const chord = lineChord(poly, { x: qx, y: qy }, dir);
+            const plus = clipPoly(poly, f);
+            const minus = clipPoly(poly, p => -f(p));
+
+            if (plus.length >= 3 && minus.length >= 3) {
+              if (polyArea(plus) > 0.5) near.push(plus);
+              if (polyArea(minus) > 0.5) near.push(minus);
+              if (chord) cutSegments.push(chord);
+              continue;
+            }
+          }
+          far.push(poly);
+        }
+
+        fragments = far.concat(near);
+      }
+
+      if (!cutSegments.length) return;
+
+      cracks.push({ x: mx, y: my, segments: cutSegments });
+
+      flash = { x: mx, y: my, life: 1 };
+      shake = 6;
+    }
+
+    /* ---------- 파편화 / 공중 분산 ---------- */
+
+    function disperse() {
+      if (mode === 'air') return;
+
+      // 아직 금이 없으면 중앙에서 한 번 갈라 놓는다
+      if (!cracks.length) crackAt(pane.x + pane.w / 2, pane.y + pane.h / 2);
+
+      const cx = pane.x + pane.w / 2;
+      const cy = pane.y + pane.h / 2;
+
+      shards = fragments.map(poly => {
+        const c = polyCentroid(poly);
+        const area = polyArea(poly);
+        return {
+          x: c.x, y: c.y,
+          local: poly.map(p => ({ x: p.x - c.x, y: p.y - c.y })),
+          vx: 0, vy: 0,
+          rot: 0,
+          vr: rand(-7, 7) * Math.min(1, 160 / Math.sqrt(area + 1)),
+          alpha: 1,
+          life: 0,
+          seed: Math.random()
+        };
+      });
+
+      fragments = [];
+      cracks = [];
+      flash = null;
+      mode = 'air';
+      airElapsed = 0;
+      shake = 22;
+
+      for (const s of shards) {
+        const dx = s.x - cx;
+        const dy = s.y - cy;
+        const d = Math.hypot(dx, dy) || 1;
+        s.vx = (dx / d) * rand(50, 360) + rand(-120, 120);
+        s.vy = -rand(380, 900) + (dy / d) * 70;
+      }
     }
 
     /* ---------- 업데이트 ---------- */
@@ -370,7 +436,7 @@
       }
 
       for (const s of shards) {
-        if (s.state !== 'air') continue;
+        if (s.alpha <= 0) continue;
 
         s.life += dt;
         s.vy += 320 * dt;
@@ -411,16 +477,15 @@
         ctx.translate(rand(-shake, shake) * 0.5, rand(-shake, shake) * 0.5);
       }
 
-      if (mode === 'intact') drawPaneGlow();
-      drawFixedShards();
-
-      for (const s of shards) {
-        if (s.state !== 'fixed') drawShard(s);
+      if (mode === 'intact') {
+        drawPaneGlow();
+        drawGlass();
+        drawPaneOverlay();
+        if (cracks.length) drawCracks();
+        if (flash) drawFlash();
+      } else {
+        for (const s of shards) drawShard(s);
       }
-
-      if (mode === 'intact') drawPaneOverlay();
-      if (cracks.length) drawCracks();
-      if (flash) drawFlash();
 
       ctx.restore();
     }
@@ -434,17 +499,7 @@
       ctx.restore();
     }
 
-    function drawFixedShards() {
-      ctx.beginPath();
-      for (const s of shards) {
-        if (s.state !== 'fixed') continue;
-        const p = s.local;
-        ctx.moveTo(s.cx + p[0].x, s.cy + p[0].y);
-        ctx.lineTo(s.cx + p[1].x, s.cy + p[1].y);
-        ctx.lineTo(s.cx + p[2].x, s.cy + p[2].y);
-        ctx.closePath();
-      }
-
+    function drawGlass() {
       const g = ctx.createLinearGradient(
         pane.x, pane.y,
         pane.x + pane.w, pane.y + pane.h
@@ -453,15 +508,13 @@
       g.addColorStop(0.45, 'rgba(120, 170, 230, 0.06)');
       g.addColorStop(0.55, 'rgba(215, 240, 255, 0.13)');
       g.addColorStop(1.00, 'rgba(140, 190, 245, 0.09)');
-
       ctx.fillStyle = g;
-      ctx.fill();
+      ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
 
-      // 균열이 쌓일수록 유리가 아주 옅게 뿌옇게 변한다
       if (cracks.length) {
-        const haze = Math.min(0.06, cracks.length * 0.008);
+        const haze = Math.min(0.06, cracks.length * 0.01);
         ctx.fillStyle = `rgba(210, 235, 255, ${haze.toFixed(3)})`;
-        ctx.fill();
+        ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
       }
     }
 
@@ -506,8 +559,9 @@
 
       ctx.beginPath();
       ctx.moveTo(s.local[0].x, s.local[0].y);
-      ctx.lineTo(s.local[1].x, s.local[1].y);
-      ctx.lineTo(s.local[2].x, s.local[2].y);
+      for (let i = 1; i < s.local.length; i++) {
+        ctx.lineTo(s.local[i].x, s.local[i].y);
+      }
       ctx.closePath();
 
       const bright = 0.10 + 0.10 * s.seed;
@@ -518,10 +572,20 @@
       ctx.strokeStyle = 'rgba(200, 234, 255, 0.75)';
       ctx.stroke();
 
+      // 가장 긴 변을 따라 스펙큘러 하이라이트
+      let best = 1, bestLen = 0;
+      for (let i = 0; i < s.local.length; i++) {
+        const a = s.local[i];
+        const b = s.local[(i + 1) % s.local.length];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len > bestLen) { bestLen = len; best = i; }
+      }
+      const p0 = s.local[best];
+      const p1 = s.local[(best + 1) % s.local.length];
       ctx.beginPath();
-      ctx.moveTo(s.local[0].x, s.local[0].y);
-      ctx.lineTo(s.local[1].x, s.local[1].y);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
@@ -539,25 +603,16 @@
       ctx.shadowBlur = 8;
 
       const n = cracks.length;
-      cracks.forEach((burst, i) => {
-        // 최근 균열일수록 선명하게
+      cracks.forEach((crack, i) => {
         ctx.globalAlpha = 0.45 + 0.45 * ((i + 1) / n);
-
         ctx.strokeStyle = 'rgba(225, 245, 255, 0.9)';
         ctx.lineWidth = 1.1;
-        for (const ray of burst.rays) {
-          ctx.beginPath();
-          ray.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-          ctx.stroke();
+        ctx.beginPath();
+        for (const seg of crack.segments) {
+          ctx.moveTo(seg.x1, seg.y1);
+          ctx.lineTo(seg.x2, seg.y2);
         }
-
-        ctx.strokeStyle = 'rgba(200, 230, 255, 0.5)';
-        ctx.lineWidth = 0.9;
-        for (const ring of burst.rings) {
-          ctx.beginPath();
-          ring.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-          ctx.stroke();
-        }
+        ctx.stroke();
       });
 
       ctx.restore();
@@ -576,7 +631,7 @@
       ctx.clip();
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(flash.x, flash.y, r, 0, Math.PI * 2);
+      ctx.arc(flash.x, flash.y, r, 0, TAU);
       ctx.fill();
       ctx.restore();
     }
@@ -620,7 +675,7 @@
 
 1. 위 전체 코드를 `index.html`로 저장한다.
 2. 브라우저에서 파일을 연다. (별도 서버·빌드 불필요)
-3. 화면을 클릭해 유리에 금을 내고(여러 번 가능), 스페이스바를 눌러 파편을 공중으로 흩뿌린다.
+3. 화면을 클릭해 유리에 금을 내고(여러 번 가능), 스페이스바를 눌러 **금이 간 그 모양대로** 조각을 공중으로 흩뿌린다.
 
 ---
 
@@ -628,12 +683,13 @@
 
 | 상수 | 위치 | 기본값 | 역할 |
 | --- | --- | --- | --- |
-| `cols`, `rows` | `buildShards` | 12, 8 | 파편 수의 기준 (늘리면 잘게 부서짐) |
-| 가중치 범위 | `axisCuts` | 0.5 ~ 1.8 | 칸 크기 편차 — 클수록 큰 조각과 작은 조각이 공존 |
-| 지터 계수 | `buildShards` | 0.3 | 파편 모양의 불규칙함 |
-| `cracks.length > 8` | `crackAt` | 8 | 유지되는 최대 균열 묶음 수 |
-| 방사형 균열 수 | `createCracks` | 11 | 클릭 1회당 생기는 균열 개수 |
-| `-rand(420, 860)` | `disperse` | — | 스페이스바 상승 속도 |
+| 방사형 균열 수 `count` | `crackAt` | 9 | 클릭 1회당 생기는 방사형 절단면 수 |
+| 각도 가중치 | `crackAt` | 0.35 ~ 2.1 | 부채꼴 크기 편차 — 클수록 큰 조각과 작은 조각이 극단적으로 갈림 |
+| 미세 균열 횟수 | `crackAt` | 3 | 충격점 주변에 만드는 작은 칩 수 |
+| 칩 반경 조건 | `crackAt` | 130 / 300 | 미세 균열을 적용할 조각의 중심 거리 / 최대 반경 |
+| 조각 수 상한 | `crackAt` | 340 | 넘으면 추가 클릭 무시 (계산량 보호) |
+| `rand(380, 900)` | `disperse` | — | 스페이스바 상승 속도 |
+| `160 / √area` | `disperse` | 160 | 큰 조각일수록 회전이 느려지는 계수 |
 | `320` | `update` (`air`) | 320 | 공중 흩어짐 단계의 낮은 중력 |
 | `1.1` / `0.45` | `update` (`air`) | — | 페이드 시작 시점 / 속도 |
 
@@ -643,7 +699,7 @@
 
 - **WebGL / Three.js 전환**: 파편을 실제 3D 메쉬로 만들고 굴절·환경 반사(transmission)를 적용
 - **사운드**: 클릭 시 유리에 금이 가는 소리, 스페이스바를 누를 때 유리가 부서지는 소리
-- **Voronoi 파괴**: 그리드 대신 실제 Voronoi 분할로 더 자연스러운 유리 파편 생성
+- **곡선 균열**: 직선 대신 베지어 곡선으로 절단해 더 자연스러운 유리 파편 생성
 - **슬로 모션**: 스페이스바를 누른 직후 0.15초간 시간 스케일을 낮춰 파편이 퍼지는 과정 강조
 - **색수차**: 파편이 흩어지는 순간 RGB 채널을 살짝 어긋나게 그려 충격감 강화
 - **마우스 트래킹**: 유리가 마우스 위치에 따라 살짝 반사광을 이동
@@ -655,8 +711,9 @@
 
 - [ ] 클릭할 때마다 충격점에서 균열이 퍼지고 유리에 누적된다
 - [ ] 클릭해도 유리가 떨어지거나 파편이 분리되지 않는다
-- [ ] 파편 크기가 크게 다양해 큰 조각과 잘게 부서진 조각이 섞여 보인다
-- [ ] 스페이스바를 누르면 모든 파편이 공중으로 흩어지며 페이드 아웃한다
+- [ ] 클릭으로 생긴 균열선이 실제 조각 경계와 정확히 일치한다
+- [ ] 아주 큰 판 조각과 아주 작은 칩이 함께 존재한다
+- [ ] 스페이스바를 누르면 금이 간 모양 그대로 조각이 분리되어 공중으로 흩어진다
 - [ ] 파편이 모두 사라지면 유리가 자동으로 복구된다
-- [ ] 창 크기를 바꿔도 레이아웃과 파편이 정상 재생성된다
+- [ ] 창 크기를 바꿔도 레이아웃과 조각이 정상 재생성된다
 - [ ] 외부 라이브러리 없이 단일 HTML 파일로 동작한다
