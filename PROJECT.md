@@ -73,8 +73,12 @@
   - 클릭이 누적될수록 조각이 더 잘게 나뉘어 큰 판과 작은 칩이 공존한다
 - 파편별 렌더링
   - 채움: `rgba(150, 200, 255, 0.10 ~ 0.20)` — 파편마다 밝기를 조금씩 다르게
-  - 외곽선: `rgba(200, 234, 255, 0.75)`, 0.9px — 유리의 날카로운 모서리
+- 파편별 렌더링 — **스테인드글라스**
+  - 채움: 12색 팔레트(적·주황·금·연두·청록·하늘·남색·보라·자주)에서 조각 위치로 결정되는 반투명 색 `hsla(h, 58~88%, 44~62%, 0.50~0.70)`
+  - 색은 조각의 중심 좌표 해시로 정해지므로, 균열로 다시 잘려도 원래 조각의 색이 그대로 이어진다
+  - 경계: 짙은 남색 납선 `rgba(14, 20, 32, 0.85)`, 1.6px — 스테인드글라스의 납 프레임
   - 스펙큘러: 가장 긴 변을 따라 흰색 1.1px 선 — 빛 반사
+  - 금이 없는 새 유리판일 때만 은은한 무색 유리로 그려, 색은 균열과 함께 나타난다
 - 회전은 다각형의 면적 중심(centroid) 기준이며, 정점 좌표를 중심 상대 좌표로 저장해 둔다
 
 ### 4.2 크랙 (Crack)
@@ -84,12 +88,14 @@
 - 균열선은 그림이 아니라 조각 경계 그 자체이므로, 스페이스바를 누르면 **보이는 그대로** 분리된다
 - 균열은 **영구적으로 누적**되고, 최근 클릭일수록 선명하게 그린다
 - 균열은 유리 패널 영역으로 클리핑되어 화면 밖으로 뻗지 않는다
+- 균열선은 납선 위에 얇고 밝은 유리 단면 하이라이트로 겹쳐 그려, 최근 균열일수록 밝게 빛난다
 - 클릭 순간에만 짧은 방사형 플래시가 번지고 `shadowBlur` 발광으로 유리 단면의 빛을 표현한다
 
 ### 4.3 배경 / 유리 패널
 
 - 배경: `#0d1522 → #04060a` 방사형 그라데이션
 - 금이 가도 패널은 **이음새 없는 한 장의 유리**로 그린다 (조각 경계는 균열선으로만 보인다)
+- 금이 가면 패널은 **조각마다 색이 다른 스테인드글라스**가 되고, 조각 경계는 납선으로 보인다
 - 패널 위에 테두리 발광, 대각선 광택 띠, 좌상단 모서리 하이라이트를 덧그린다
 - 균열이 누적될수록 패널 전체가 아주 옅게 뿌옇게 변한다
 - 스페이스바를 누르는 순간 패널 오버레이와 균열이 사라지고 조각들만 사방으로 흩어진다
@@ -181,6 +187,15 @@
     let resetTimer = 0;
 
     const rand = (a, b) => a + Math.random() * (b - a);
+
+    // 조각의 위치로부터 항상 같은 색을 뽑아낸다 (균열로 다시 잘려도 유지)
+
+      let cx = 0, cy = 0;
+        light: 44 + ((h >>> 12) % 18),
+        alpha: 0.5 + ((h >>> 16) % 20) / 100
+      };
+      return poly._col;
+    }
 
     /* ---------- 초기화 ---------- */
 
@@ -561,19 +576,59 @@
     }
 
     function drawGlass() {
-      const g = ctx.createLinearGradient(
-        pane.x, pane.y,
-        pane.x + pane.w, pane.y + pane.h
+      // 금이 없는 새 유리판은 은은한 무색 유리로 그린다
+      if (fragments.length === 1 && !cracks.length) {
+        const g = ctx.createLinearGradient(
+          pane.x, pane.y,
+          pane.x + pane.w, pane.y + pane.h
+        );
+        g.addColorStop(0.00, 'rgba(160, 205, 255, 0.16)');
+        g.addColorStop(0.45, 'rgba(120, 170, 230, 0.06)');
+        g.addColorStop(0.55, 'rgba(215, 240, 255, 0.13)');
+        g.addColorStop(1.00, 'rgba(140, 190, 245, 0.09)');
+        ctx.fillStyle = g;
+        ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
+        return;
+      }
+
+      // 조각마다 다른 스테인드글라스 색을 채운다
+      for (const poly of fragments) {
+        const col = glassColor(poly);
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+        ctx.fillStyle = `hsla(${col.hue}, ${col.sat}%, ${col.light}%, ${col.alpha})`;
+        ctx.fill();
+      }
+
+      // 패널 전체에 얹는 유리 광택
+      const sheen = ctx.createLinearGradient(
+        pane.x, pane.y + pane.h,
+        pane.x + pane.w, pane.y
       );
-      g.addColorStop(0.00, 'rgba(160, 205, 255, 0.16)');
-      g.addColorStop(0.45, 'rgba(120, 170, 230, 0.06)');
-      g.addColorStop(0.55, 'rgba(215, 240, 255, 0.13)');
-      g.addColorStop(1.00, 'rgba(140, 190, 245, 0.09)');
-      ctx.fillStyle = g;
+      sheen.addColorStop(0.30, 'rgba(255, 255, 255, 0)');
+      sheen.addColorStop(0.44, 'rgba(220, 240, 255, 0.10)');
+      sheen.addColorStop(0.50, 'rgba(255, 255, 255, 0.20)');
+      sheen.addColorStop(0.56, 'rgba(220, 240, 255, 0.09)');
+      sheen.addColorStop(0.70, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sheen;
       ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
 
+      // 조각 경계를 따라 납선(리드)을 두른다
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(14, 20, 32, 0.85)';
+      ctx.lineWidth = 1.6;
+      for (const poly of fragments) {
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+        ctx.stroke();
+      }
+
       if (cracks.length) {
-        const haze = Math.min(0.06, cracks.length * 0.01);
+        const haze = Math.min(0.04, cracks.length * 0.006);
         ctx.fillStyle = `rgba(210, 235, 255, ${haze.toFixed(3)})`;
         ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
       }
@@ -625,12 +680,14 @@
       }
       ctx.closePath();
 
-      const bright = 0.10 + 0.10 * s.seed;
-      ctx.fillStyle = `rgba(150, 200, 255, ${bright.toFixed(3)})`;
+      const col = s.color;
+      ctx.fillStyle = `hsla(${col.hue}, ${col.sat}%, ${col.light}%, ${col.alpha})`;
       ctx.fill();
 
-      ctx.lineWidth = 0.9;
-      ctx.strokeStyle = 'rgba(200, 234, 255, 0.75)';
+      // 납선 느낌의 짙은 테두리
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(14, 20, 32, 0.9)';
       ctx.stroke();
 
       // 가장 긴 변을 따라 스펙큘러 하이라이트
@@ -660,14 +717,14 @@
       ctx.clip();
 
       ctx.lineCap = 'round';
-      ctx.shadowColor = 'rgba(150, 210, 255, 0.9)';
-      ctx.shadowBlur = 8;
+      ctx.shadowColor = 'rgba(150, 210, 255, 0.7)';
+      ctx.shadowBlur = 6;
 
       const n = cracks.length;
       cracks.forEach((crack, i) => {
-        ctx.globalAlpha = 0.45 + 0.45 * ((i + 1) / n);
+        ctx.globalAlpha = 0.40 + 0.40 * ((i + 1) / n);
         ctx.strokeStyle = 'rgba(225, 245, 255, 0.9)';
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 0.7;
         ctx.beginPath();
         for (const seg of crack.segments) {
           ctx.moveTo(seg.x1, seg.y1);
@@ -767,6 +824,11 @@
 | `110` | `update` (`air`) | 110 | 흩어진 파편에 걸리는 낮은 중력 |
 | `1.25` / `0.5` | `update` (`air`) | — | 페이드 시작 시점 / 속도 |
 | `gatherElapsed / 0.8` | `update` (`gather`) | 0.8초 | 재조립에 걸리는 시간 (이즈인아웃) |
+| `GLASS_HUES` | 상단 | 12색 | 스테인드글라스 색상 팔레트 — 색을 더하거나 빼서 분위기 조절 |
+| 채도 `58 + h%30` | `glassColor` | 58~88% | 조각 색의 채도 범위 — 높을수록 화려하고 낮을수록 차분하다 |
+| 명도 `44 + h%18` | `glassColor` | 44~62% | 조각 색의 명도 범위 — 어두운 배경과의 대비를 조절 |
+| `0.5 + h%20/100` | `glassColor` | 0.50~0.70 | 조각 채움의 불투명도 — 낮을수록 유리처럼 투명하다 |
+| 납선 `1.6` / `rgba(14,20,32,0.85)` | `drawGlass` | — | 조각 경계의 납 프레임 두께와 색 |
 
 ---
 
@@ -789,6 +851,8 @@
 - [ ] 7회 이상 클릭해도 계속 금이 간다
 - [ ] 클릭으로 생긴 균열선이 실제 조각 경계와 정확히 일치한다
 - [ ] 아주 큰 판 조각과 아주 작은 칩이 함께 존재한다
+- [ ] 금이 갈수록 유리가 조각마다 다른 스테인드글라스 색으로 물들고, 납선 경계가 보인다
+- [ ] 흩어지는 파편과 재조립 중인 파편도 각자의 색을 유지한다
 - [ ] 스페이스바를 누르면 금이 간 모양 그대로 조각이 분리되어 사방으로 중구난방 퍼진다
 - [ ] 엔터를 누르면 흩어진 파편이 제자리로 돌아가 하나의 유리판으로 재조립된다
 - [ ] 재조립 후에도 금이 간 상태가 그대로 남아 다시 깨뜨릴 수 있다

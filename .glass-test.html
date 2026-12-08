@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glass Shatter Particles</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #04060a; }
+    canvas { display: block; touch-action: none; }
+    .hint {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      color: rgba(200, 225, 255, 0.5);
+      font: 12px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      letter-spacing: 0.14em; white-space: nowrap;
+      pointer-events: none; user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hint">CLICK — 금 가기 &nbsp;·&nbsp; SPACE — 깨뜨리기 &nbsp;·&nbsp; ENTER — 합치기 &nbsp;·&nbsp; ESC — 초기화</div>
+
+  <script>
+  (() => {
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const TAU = Math.PI * 2;
+
+    let W = 0, H = 0, DPR = 1;
+    let pane = { x: 0, y: 0, w: 0, h: 0 };
+
+    let fragments = [];   // 균열로 잘린 유리 조각(볼록 다각형)
+    let shards = [];      // 공중으로 흩어지는 파편
+    let cracks = [];      // 화면에 그리는 균열선
+    let savedCracks = []; // 흩어지기 직전의 균열 (재조립 시 복원)
+    let flash = null;
+    let shake = 0;
+    let mode = 'intact';  // intact | air | gather
+    let airElapsed = 0;
+    let gatherElapsed = 0;
+    let resetTimer = 0;
+
+    const rand = (a, b) => a + Math.random() * (b - a);
+
+    // 스테인드글라스 팔레트 (hue)
+    const GLASS_HUES = [352, 14, 38, 50, 96, 150, 172, 200, 224, 268, 300, 322];
+
+    // 조각의 위치로부터 항상 같은 색을 뽑아낸다 (균열로 다시 잘려도 유지)
+    function glassColor(poly) {
+      if (poly._col) return poly._col;
+
+      let cx = 0, cy = 0;
+      for (const p of poly) { cx += p.x; cy += p.y; }
+      cx /= poly.length;
+      cy /= poly.length;
+
+      let h = Math.imul((cx * 0.73) | 0, 374761393);
+      h = (h + Math.imul((cy * 0.91) | 0, 668265263)) | 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      h ^= h >>> 16;
+
+      const hue = GLASS_HUES[(h >>> 0) % GLASS_HUES.length] + (((h >>> 8) % 13) - 6);
+      poly._col = {
+        hue,
+        sat: 58 + ((h >>> 4) % 30),
+        light: 44 + ((h >>> 12) % 18),
+        alpha: 0.5 + ((h >>> 16) % 20) / 100
+      };
+      return poly._col;
+    }
+
+    /* ---------- 초기화 ---------- */
+
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.round(W * DPR);
+      canvas.height = Math.round(H * DPR);
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      buildPane();
+    }
+
+    function buildPane() {
+      const w = Math.min(W * 0.66, 860);
+      const h = Math.min(H * 0.58, 540);
+      pane = { x: (W - w) / 2, y: (H - h) / 2 - 16, w, h };
+
+      fragments = [[
+        { x: pane.x, y: pane.y },
+        { x: pane.x + pane.w, y: pane.y },
+        { x: pane.x + pane.w, y: pane.y + pane.h },
+        { x: pane.x, y: pane.y + pane.h }
+      ]];
+
+      shards = [];
+      cracks = [];
+      savedCracks = [];
+      flash = null;
+      shake = 0;
+      airElapsed = 0;
+      gatherElapsed = 0;
+      resetTimer = 0;
+      mode = 'intact';
+    }
+
+    /* ---------- 다각형 유틸 ---------- */
+
+    function polyArea(poly) {
+      let a = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        a += p.x * q.y - q.x * p.y;
+      }
+      return Math.abs(a) * 0.5;
+    }
+
+    function polyCentroid(poly) {
+      let a = 0, cx = 0, cy = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        const cross = p.x * q.y - q.x * p.y;
+        a += cross;
+        cx += (p.x + q.x) * cross;
+        cy += (p.y + q.y) * cross;
+      }
+      if (Math.abs(a) < 1e-6) {
+        let sx = 0, sy = 0;
+        for (const p of poly) { sx += p.x; sy += p.y; }
+        return { x: sx / poly.length, y: sy / poly.length };
+      }
+      a *= 0.5;
+      return { x: cx / (6 * a), y: cy / (6 * a) };
+    }
+
+    // f(p) >= 0 인 반평면만 남긴다 (Sutherland–Hodgman)
+    function clipPoly(poly, f) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const fa = f(a);
+        const fb = f(b);
+
+        if (fa >= 0) out.push(a);
+        if ((fa >= 0) !== (fb >= 0)) {
+          const t = fa / (fa - fb);
+          out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        }
+      }
+      return out;
+    }
+
+    // 무한 직선이 다각형을 가로지르는 구간
+    function lineChord(poly, q, dir) {
+      const pts = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const fa = dir.x * (a.y - q.y) - dir.y * (a.x - q.x);
+        const fb = dir.x * (b.y - q.y) - dir.y * (b.x - q.x);
+        if ((fa >= 0) !== (fb >= 0)) {
+          const t = fa / (fa - fb);
+          pts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        }
+      }
+      return pts.length >= 2 ? { x1: pts[0].x, y1: pts[0].y, x2: pts[1].x, y2: pts[1].y } : null;
+    }
+
+    // 충격점에서 패널 경계까지의 거리
+    function edgeDistance(x, y, angle) {
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      let t = Infinity;
+
+      if (dx > 1e-4) t = Math.min(t, (pane.x + pane.w - x) / dx);
+      else if (dx < -1e-4) t = Math.min(t, (pane.x - x) / dx);
+      if (dy > 1e-4) t = Math.min(t, (pane.y + pane.h - y) / dy);
+      else if (dy < -1e-4) t = Math.min(t, (pane.y - y) / dy);
+
+      return Math.max(30, t);
+    }
+
+    /* ---------- 균열 = 실제 절단면 ---------- */
+
+    function crackAt(mx, my) {
+      if (fragments.length > 1800) return;
+
+      mx = Math.min(Math.max(mx, pane.x + 6), pane.x + pane.w - 6);
+      my = Math.min(Math.max(my, pane.y + 6), pane.y + pane.h - 6);
+
+      const cutSegments = [];
+
+      // 1) 방사형 균열: 각도 간격을 크게 불규칙하게 만들어
+      //    아주 넓은 부채꼴과 아주 좁은 부채꼴을 동시에 만든다
+      const count = 9;
+      const weights = [];
+      let total = 0;
+      for (let i = 0; i < count; i++) {
+        const w = rand(0.35, 2.1);
+        weights.push(w);
+        total += w;
+      }
+
+      const start = rand(0, TAU);
+      const angles = [];
+      let acc = 0;
+      for (let i = 0; i < count; i++) {
+        angles.push(start + (acc / total) * TAU);
+        acc += weights[i];
+      }
+
+      const dirs = angles.map(a => ({ x: Math.cos(a), y: Math.sin(a) }));
+      const next = [];
+
+      for (let i = 0; i < count; i++) {
+        const a = dirs[i];
+        const b = dirs[(i + 1) % count];
+
+        // 두 인접 균열 사이의 부채꼴
+        const inA = p => a.x * (p.y - my) - a.y * (p.x - mx);
+        const inB = p => -(b.x * (p.y - my) - b.y * (p.x - mx));
+
+        for (const poly of fragments) {
+          let piece = clipPoly(poly, inA);
+          if (piece.length >= 3) piece = clipPoly(piece, inB);
+          if (piece.length >= 3 && polyArea(piece) > 0.5) next.push(piece);
+        }
+      }
+
+      if (next.length) fragments = next;
+
+      for (let i = 0; i < count; i++) {
+        const d = edgeDistance(mx, my, angles[i]);
+        cutSegments.push({
+          x1: mx,
+          y1: my,
+          x2: mx + Math.cos(angles[i]) * d,
+          y2: my + Math.sin(angles[i]) * d
+        });
+      }
+
+      // 2) 충격점 주변 미세 균열: 아주 작은 유리 칩을 만든다
+      for (let k = 0; k < 3; k++) {
+        const qx = mx + rand(-55, 55);
+        const qy = my + rand(-55, 55);
+        const dir = { x: Math.cos(rand(0, Math.PI)), y: Math.sin(rand(0, Math.PI)) };
+        const f = p => dir.x * (p.y - qy) - dir.y * (p.x - qx);
+        const near = [];
+        const far = [];
+
+        for (const poly of fragments) {
+          const c = polyCentroid(poly);
+          const cdist = Math.hypot(c.x - mx, c.y - my);
+          let maxDist = 0;
+          for (const p of poly) maxDist = Math.max(maxDist, Math.hypot(p.x - mx, p.y - my));
+
+          if (cdist < 130 && maxDist < 300 && polyArea(poly) > 40) {
+            const chord = lineChord(poly, { x: qx, y: qy }, dir);
+            const plus = clipPoly(poly, f);
+            const minus = clipPoly(poly, p => -f(p));
+
+            if (plus.length >= 3 && minus.length >= 3) {
+              if (polyArea(plus) > 0.5) near.push(plus);
+              if (polyArea(minus) > 0.5) near.push(minus);
+              if (chord) cutSegments.push(chord);
+              continue;
+            }
+          }
+          far.push(poly);
+        }
+
+        fragments = far.concat(near);
+      }
+
+      if (!cutSegments.length) return;
+
+      cracks.push({ x: mx, y: my, segments: cutSegments });
+
+      flash = { x: mx, y: my, life: 1 };
+      shake = 6;
+    }
+
+    /* ---------- 파편화 / 공중 분산 ---------- */
+
+    function disperse() {
+      if (mode === 'air') return;
+
+      // 아직 금이 없으면 중앙에서 한 번 갈라 놓는다
+      if (!cracks.length) crackAt(pane.x + pane.w / 2, pane.y + pane.h / 2);
+
+      const cx = pane.x + pane.w / 2;
+      const cy = pane.y + pane.h / 2;
+
+      shards = fragments.map(poly => {
+        const c = polyCentroid(poly);
+        const area = polyArea(poly);
+        return {
+          color: glassColor(poly),
+          x: c.x, y: c.y,
+          hx: c.x, hy: c.y,   // 재조립할 때 돌아갈 원래 자리
+          local: poly.map(p => ({ x: p.x - c.x, y: p.y - c.y })),
+          vx: 0, vy: 0,
+          rot: 0,
+          vr: rand(-7, 7) * Math.min(1, 160 / Math.sqrt(area + 1)),
+          alpha: 1,
+          life: 0,
+          seed: Math.random()
+        };
+      });
+
+      savedCracks = cracks;
+      cracks = [];
+      flash = null;
+      mode = 'air';
+      airElapsed = 0;
+      shake = 22;
+
+      for (const s of shards) {
+        // 위쪽이 아니라 0~360° 임의 방향으로 중구난방 퍼진다
+        const angle = rand(0, TAU);
+        const speed = rand(140, 720);
+        s.vx = Math.cos(angle) * speed + (s.x - cx) * 0.25;
+        s.vy = Math.sin(angle) * speed + (s.y - cy) * 0.25;
+      }
+    }
+
+    function gatherFromAir() {
+      if (mode !== 'air') return;
+
+      mode = 'gather';
+      gatherElapsed = 0;
+
+      for (const s of shards) {
+        s.gx = s.x;
+        s.gy = s.y;
+
+        // 회전을 -π~π로 정규화해 되돌아갈 때 최단 경로로 돈다
+        let r = s.rot % TAU;
+        if (r > Math.PI) r -= TAU;
+        if (r < -Math.PI) r += TAU;
+
+        s.grot = r;
+        s.galpha = s.alpha;
+      }
+    }
+
+    /* ---------- 업데이트 ---------- */
+
+    function update(dt) {
+      if (shake > 0) shake = Math.max(0, shake - dt * 46);
+
+      if (flash) {
+        flash.life -= dt * 3.2;
+        if (flash.life <= 0) flash = null;
+      }
+
+      if (mode === 'gather') {
+        gatherElapsed += dt;
+        const t = Math.min(1, gatherElapsed / 0.8);
+        const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        for (const s of shards) {
+          s.x = s.gx + (s.hx - s.gx) * e;
+          s.y = s.gy + (s.hy - s.gy) * e;
+          s.rot = s.grot * (1 - e);
+          s.alpha = s.galpha + (1 - s.galpha) * e;
+        }
+
+        if (t >= 1) {
+          shards = [];
+          cracks = savedCracks;
+          savedCracks = [];
+          mode = 'intact';
+          airElapsed = 0;
+          resetTimer = 0;
+          shake = 4;
+          flash = { x: pane.x + pane.w / 2, y: pane.y + pane.h / 2, life: 0.8 };
+        }
+        return;
+      }
+
+      for (const s of shards) {
+        if (s.alpha <= 0) continue;
+
+        s.life += dt;
+        s.vy += 110 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.rot += s.vr * dt;
+
+        s.vx *= Math.pow(0.985, dt * 60);
+        s.vr *= Math.pow(0.995, dt * 60);
+
+        if (s.life > 1.25) s.alpha = Math.max(0, s.alpha - dt * 0.5);
+      }
+
+      if (mode === 'air') {
+        airElapsed += dt;
+        const alive = shards.some(s => s.alpha > 0.01);
+        if (!alive && airElapsed > 1.5) {
+          resetTimer += dt;
+          if (resetTimer > 0.7) buildPane();
+        }
+      }
+    }
+
+    /* ---------- 렌더링 ---------- */
+
+    function draw() {
+      const bg = ctx.createRadialGradient(
+        W / 2, H / 2, 0,
+        W / 2, H / 2, Math.max(W, H) * 0.75
+      );
+      bg.addColorStop(0, '#0d1522');
+      bg.addColorStop(1, '#04060a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      if (shake > 0.2) {
+        ctx.translate(rand(-shake, shake) * 0.5, rand(-shake, shake) * 0.5);
+      }
+
+      if (mode === 'intact') {
+        drawPaneGlow();
+        drawGlass();
+        drawPaneOverlay();
+        if (cracks.length) drawCracks();
+        if (flash) drawFlash();
+      } else {
+        for (const s of shards) drawShard(s);
+      }
+
+      ctx.restore();
+    }
+
+    function drawPaneGlow() {
+      ctx.save();
+      ctx.shadowColor = 'rgba(120, 185, 255, 0.45)';
+      ctx.shadowBlur = 60;
+      ctx.fillStyle = 'rgba(100, 165, 235, 0.10)';
+      ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
+      ctx.restore();
+    }
+
+    function drawGlass() {
+      // 금이 없는 새 유리판은 은은한 무색 유리로 그린다
+      if (fragments.length === 1 && !cracks.length) {
+        const g = ctx.createLinearGradient(
+          pane.x, pane.y,
+          pane.x + pane.w, pane.y + pane.h
+        );
+        g.addColorStop(0.00, 'rgba(160, 205, 255, 0.16)');
+        g.addColorStop(0.45, 'rgba(120, 170, 230, 0.06)');
+        g.addColorStop(0.55, 'rgba(215, 240, 255, 0.13)');
+        g.addColorStop(1.00, 'rgba(140, 190, 245, 0.09)');
+        ctx.fillStyle = g;
+        ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
+        return;
+      }
+
+      // 조각마다 다른 스테인드글라스 색을 채운다
+      for (const poly of fragments) {
+        const col = glassColor(poly);
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+        ctx.fillStyle = `hsla(${col.hue}, ${col.sat}%, ${col.light}%, ${col.alpha})`;
+        ctx.fill();
+      }
+
+      // 패널 전체에 얹는 유리 광택
+      const sheen = ctx.createLinearGradient(
+        pane.x, pane.y + pane.h,
+        pane.x + pane.w, pane.y
+      );
+      sheen.addColorStop(0.30, 'rgba(255, 255, 255, 0)');
+      sheen.addColorStop(0.44, 'rgba(220, 240, 255, 0.10)');
+      sheen.addColorStop(0.50, 'rgba(255, 255, 255, 0.20)');
+      sheen.addColorStop(0.56, 'rgba(220, 240, 255, 0.09)');
+      sheen.addColorStop(0.70, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
+
+      // 조각 경계를 따라 납선(리드)을 두른다
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(14, 20, 32, 0.85)';
+      ctx.lineWidth = 1.6;
+      for (const poly of fragments) {
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      if (cracks.length) {
+        const haze = Math.min(0.04, cracks.length * 0.006);
+        ctx.fillStyle = `rgba(210, 235, 255, ${haze.toFixed(3)})`;
+        ctx.fillRect(pane.x, pane.y, pane.w, pane.h);
+      }
+    }
+
+    function drawPaneOverlay() {
+      const { x, y, w, h } = pane;
+      ctx.save();
+
+      ctx.strokeStyle = 'rgba(205, 235, 255, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.shadowColor = 'rgba(140, 200, 255, 0.8)';
+      ctx.shadowBlur = 18;
+      ctx.strokeRect(x, y, w, h);
+      ctx.shadowBlur = 0;
+
+      const g = ctx.createLinearGradient(x, y + h, x + w, y);
+      g.addColorStop(0.32, 'rgba(255, 255, 255, 0)');
+      g.addColorStop(0.44, 'rgba(220, 245, 255, 0.16)');
+      g.addColorStop(0.50, 'rgba(255, 255, 255, 0.28)');
+      g.addColorStop(0.56, 'rgba(220, 245, 255, 0.12)');
+      g.addColorStop(0.68, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, y + h * 0.35);
+      ctx.lineTo(x + 2, y + 2);
+      ctx.lineTo(x + w * 0.3, y + 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawShard(s) {
+      if (s.alpha <= 0.01) return;
+
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      ctx.globalAlpha = s.alpha;
+
+      ctx.beginPath();
+      ctx.moveTo(s.local[0].x, s.local[0].y);
+      for (let i = 1; i < s.local.length; i++) {
+        ctx.lineTo(s.local[i].x, s.local[i].y);
+      }
+      ctx.closePath();
+
+      const col = s.color;
+      ctx.fillStyle = `hsla(${col.hue}, ${col.sat}%, ${col.light}%, ${col.alpha})`;
+      ctx.fill();
+
+      // 납선 느낌의 짙은 테두리
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(14, 20, 32, 0.9)';
+      ctx.stroke();
+
+      // 가장 긴 변을 따라 스펙큘러 하이라이트
+      let best = 1, bestLen = 0;
+      for (let i = 0; i < s.local.length; i++) {
+        const a = s.local[i];
+        const b = s.local[(i + 1) % s.local.length];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len > bestLen) { bestLen = len; best = i; }
+      }
+      const p0 = s.local[best];
+      const p1 = s.local[(best + 1) % s.local.length];
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawCracks() {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pane.x, pane.y, pane.w, pane.h);
+      ctx.clip();
+
+      ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(150, 210, 255, 0.7)';
+      ctx.shadowBlur = 6;
+
+      const n = cracks.length;
+      cracks.forEach((crack, i) => {
+        ctx.globalAlpha = 0.40 + 0.40 * ((i + 1) / n);
+        ctx.strokeStyle = 'rgba(225, 245, 255, 0.9)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        for (const seg of crack.segments) {
+          ctx.moveTo(seg.x1, seg.y1);
+          ctx.lineTo(seg.x2, seg.y2);
+        }
+        ctx.stroke();
+      });
+
+      ctx.restore();
+    }
+
+    function drawFlash() {
+      const a = Math.max(0, flash.life);
+      const r = (1 - a) * 150 + 14;
+      const g = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, r);
+      g.addColorStop(0, `rgba(235, 248, 255, ${0.55 * a})`);
+      g.addColorStop(1, 'rgba(180, 220, 255, 0)');
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pane.x, pane.y, pane.w, pane.h);
+      ctx.clip();
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(flash.x, flash.y, r, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* ---------- 이벤트 / 루프 ---------- */
+
+    window.addEventListener('resize', resize);
+
+    window.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (mode !== 'intact') return;
+      crackAt(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        buildPane();
+        return;
+      }
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        gatherFromAir();
+        return;
+      }
+      if (e.code !== 'Space') return;
+      e.preventDefault();
+      if (mode === 'intact') disperse();
+    });
+
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min((now - last) / 1000, 0.033);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    resize();
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
